@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FNAF Factory Final</title>
+<style>
+body { background-color: #111; color: #0f0; font-family: "Courier New", monospace; text-align: center; padding-top: 20px; }
+button { background-color: #222; color: #0f0; border: 2px solid #0f0; padding: 10px 20px; margin: 5px; cursor: pointer; font-family: inherit; }
+button:hover { background-color: #0f0; color: #111; }
+#tablet { display: none; width: 90%; margin: auto; padding: 20px; border: 4px solid #0f0; background-color: #000; }
+#cameraButtons button { width: 150px; margin: 5px; }
+#cameraFeed { margin-top: 20px; padding: 20px; border: 2px solid #0f0; height: 150px; background-color: #000; }
+#battery { font-size: 18px; margin-top: 10px; }
+#doorButton { margin-top: 15px; display: inline-block; }
+#clock { font-size: 22px; margin-top: 10px; }
+#log { max-height: 150px; overflow-y: auto; text-align: left; width: 90%; margin: 20px auto 0 auto; color: #aaa; font-size: 14px; }
+#winScreen, #loseScreen { position: fixed; top:0; left:0; width:100%; height:100%; background-color:#000; color:#0f0; display:flex; align-items:center; justify-content:center; font-size:48px; flex-direction: column; }
+</style>
+</head>
+<body>
+
+<h1>🧰 FNAF Factory Security System</h1>
+<div id="clock">🕛 12 AM</div>
+<div id="battery">🔋 Power: 100%</div>
+<button onclick="toggleTablet()">📱 Toggle Tablet</button>
+<button id="doorButton" onclick="toggleDoor()">🚪 Left Door (Open)</button>
+
+<div id="tablet">
+  <div id="cameraButtons"></div>
+  <div id="cameraFeed">📷 Camera Feed: [No camera selected]</div>
+  <button id="rechargeButton" onmousedown="startRecharge()" onmouseup="stopRecharge()" onmouseleave="stopRecharge()">⚡ Hold to Recharge</button>
+</div>
+
+<div id="log"></div>
+
+<div id="winScreen">✅ 7 AM! You survived the night!</div>
+<div id="loseScreen">💀 Game Over — You Were Caught!</div>
+
+<script>
+/* ----------------------------- VARIABLES ----------------------------- */
+const rooms = ["Entrance Hall","Assembly Line A","Assembly Line B","Break Room","Storage","Maintenance Tunnel","Security Office","Control Room","Loading Dock","Generator Room"];
+let power = 100, tabletUp = false, leftDoorClosed = false, doorCloseCount = 0, tabletUseCount = 0, recharging = false, rechargeTimer = null;
+let hour = 12, minutesPassed = 0, amPm = "AM", gameActive = true;
+
+/* ----------------------------- ANIMATRONICS ----------------------------- */
+const animatronics = [
+  {name:"Robot 1", active:false, position:"Assembly Line A", pathIndex:0, lazy:true, activatedThisStep:false, activeTonight:true},
+  {name:"Robot 2", active:false, position:"Assembly Line B", pathIndex:0, lazy:false, activatedThisStep:false, activeTonight:true},
+  {name:"Robot 3", active:false, position:"Assembly Line A", pathIndex:0, lazy:false, activatedThisStep:false, activeTonight:true},
+  {name:"Robot 4", active:false, position:"Assembly Line B", pathIndex:0, lazy:false, activatedThisStep:false, activeTonight:true}
+];
+
+/* Randomly decide which animatronics turn on this night */
+animatronics.forEach(robot => { robot.activeTonight = Math.random() > 0.2; }); // 80% chance to be active
+
+/* ----------------------------- PATHS ----------------------------- */
+const paths = {
+  "Robot 1": ["Assembly Line A","Break Room","Control Room","Security Office"],
+  "Robot 2": ["Assembly Line B","Storage","Loading Dock","Security Office"],
+  "Robot 3": ["Assembly Line A","Storage","Control Room","Security Office"],
+  "Robot 4": ["Assembly Line B","Maintenance Tunnel","Control Room","Security Office"]
+};
+
+/* ----------------------------- UI SETUP ----------------------------- */
+const cameraButtonsDiv = document.getElementById("cameraButtons");
+rooms.forEach((room, index)=>{ const btn = document.createElement("button"); btn.textContent = `Cam ${index+1}`; btn.onclick = ()=>switchCamera(room); cameraButtonsDiv.appendChild(btn); });
+const batteryDisplay = document.getElementById("battery");
+const clockDisplay = document.getElementById("clock");
+const cameraFeed = document.getElementById("cameraFeed");
+const doorButton = document.getElementById("doorButton");
+const logDiv = document.getElementById("log");
+
+/* ----------------------------- FUNCTIONS ----------------------------- */
+function toggleTablet(){ tabletUp = !tabletUp; document.getElementById("tablet").style.display = tabletUp ? "block" : "none"; if(tabletUp){ logEvent("📱 Tablet opened"); tabletUseCount++; } else logEvent("Tablet closed"); }
+function switchCamera(room){ if(!tabletUp||!gameActive) return; cameraFeed.textContent=`📷 Camera Feed: ${room}`; usePower(0.5); logEvent(`Checked camera ${room}`); tabletUseCount++; }
+function toggleDoor(){ if(!gameActive) return; leftDoorClosed = !leftDoorClosed; doorButton.textContent = leftDoorClosed?"🚪 Left Door (Closed)":"🚪 Left Door (Open)"; if(leftDoorClosed) doorCloseCount++; }
+function logEvent(text){ const time = new Date().toLocaleTimeString(); logDiv.innerHTML=`[${time}] ${text}<br>`+logDiv.innerHTML; }
+function startRecharge(){ if(!gameActive||!tabletUp||animatronics[3].position!=="Generator Room") return; if(recharging) return; recharging=true; logEvent("Recharging generator..."); rechargeTimer=setInterval(()=>{ if(power<100){ power=Math.min(100,power+5); updateBattery(); logEvent("⚡ Power +5%"); } },15000); }
+function stopRecharge(){ if(!recharging) return; clearInterval(rechargeTimer); recharging=false; logEvent("Stopped recharging"); }
+function updateBattery(){ batteryDisplay.textContent=`🔋 Power: ${power.toFixed(1)}%`; }
+function usePower(amount){ if(!gameActive) return; if(leftDoorClosed) amount+=0.3; if(tabletUp) amount+=0.2; power=Math.max(0,power-amount); updateBattery(); if(power<=0) loseGame("Power drained!"); }
+
+/* ----------------------------- ANIMATRONIC ACTIVATION ----------------------------- */
+function checkActivation(){
+  animatronics.forEach(robot=>{
+    if(!robot.activeTonight) return; // skip if they decided not to turn on
+
+    // Robot 1 & 4 activate at 12:30 AM
+    if(hour>=12 && minutesPassed>=1 && !robot.active){
+      if(robot.name==="Robot 1" || robot.name==="Robot 4") robot.active=true;
+    }
+
+    // Robot 2 activates after Robot 4
+    if(robot.name==="Robot 2" && animatronics[3].active) robot.active=true;
+
+    // Robot 3 activates at 4 AM
+    if(robot.name==="Robot 3" && hour>=4) robot.active=true;
+  });
+}
+
+/* ----------------------------- ANIMATRONIC MOVEMENT ----------------------------- */
+function moveAnimatronics(){
+  if(!gameActive) return;
+  animatronics.forEach(robot=>{
+    if(!robot.active) return;
+    if(robot.name==="Robot 1" && Math.random()<0.4) return; // lazy
+
+    // First step after activation: stay in starting room
+    if(!robot.activatedThisStep){ robot.activatedThisStep=true; logEvent(`${robot.name} activated and is staying in starting room`); return; }
+
+    // 30% chance to wander to another room randomly
+    if(Math.random()<0.3){
+      const randomIndex = Math.floor(Math.random()*paths[robot.name].length);
+      robot.position = paths[robot.name][randomIndex];
+      logEvent(`${robot.name} wandered to ${robot.position}`);
+      return;
+    }
+
+    // Move along path
+    if(robot.pathIndex < paths[robot.name].length-1){
+      robot.pathIndex++;
+      robot.position = paths[robot.name][robot.pathIndex];
+      logEvent(`${robot.name} moved to ${robot.position}`);
+    }
+
+    // Attack check
+    if(robot.position==="Security Office" && !leftDoorClosed){ loseGame(`${robot.name} attacked!`); }
+  });
+}
+
+/* ----------------------------- NIGHT CLOCK ----------------------------- */
+const minuteInterval=5000;
+setInterval(()=>{
+  if(!gameActive) return;
+  minutesPassed++;
+  if(minutesPassed>=5){ minutesPassed=0; hour++; if(hour>=7){ winGame(); return; } clockDisplay.textContent=`🕓 ${hour} ${amPm}`; }
+  checkActivation();
+},minuteInterval);
+
+/* ----------------------------- POWER DRAIN ----------------------------- */
+setInterval(()=> usePower(0.1),2000);
+
+/* ----------------------------- ANIMATRONIC LOOP ----------------------------- */
+setInterval(()=> moveAnimatronics(),5000);
+
+/* ----------------------------- WIN / LOSE ----------------------------- */
+function winGame(){ gameActive=false; document.getElementById("winScreen").style.display="flex"; }
+function loseGame(reason){ gameActive=false; document.getElementById("loseScreen").style.display="flex"; logEvent(reason); }
+</script>
+</body>
+</html>
